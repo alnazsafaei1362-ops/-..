@@ -1,0 +1,224 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>منظومه‌ی شمسی سه‌بعدی</title>
+<meta name="claude:search" content="منظومه‌ی شمسی سه‌بعدی و متحرک به فارسی. خورشید، هشت سیاره، ماه و ستاره‌ها. می‌توان چرخاند، بزرگ کرد و اطلاعات هر سیاره را خواند.">
+<link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+body{margin:0;background:#02040c;color:#eef3ff;font-family:Vazirmatn,Tahoma,sans-serif;line-height:1.9}
+canvas{display:block;width:100%;touch-action:none;cursor:grab}
+main{max-width:760px;margin:auto;padding:12px 16px}
+nav{display:flex;flex-wrap:wrap;gap:8px}
+button{background:#0e1833;color:inherit;border:1px solid #2c4178;border-radius:20px;font:inherit;padding:4px 14px;cursor:pointer}
+button[aria-pressed=true]{background:#ffc53d;color:#1a1200;border-color:#ffc53d}
+h1{font-size:1.4rem;margin:14px 0 4px}
+small{color:#a9b8dc}
+#stage{position:relative;overflow:hidden}
+.tag{position:absolute;top:0;left:0;pointer-events:none;font-size:12px;text-shadow:0 0 4px #000;white-space:nowrap}
+input[type=range]{width:100%;direction:ltr}
+.card{background:#0e1833;border-radius:16px;padding:14px;margin-top:16px}
+</style>
+</head>
+<body>
+<div id="stage"><canvas id="c"></canvas></div>
+<main>
+<nav id="nav"></nav>
+<h1 id="name"></h1>
+<div id="info" aria-live="polite"></div>
+<div id="facts" class="card"></div>
+<label class="card" style="display:block">سرعت زمان<input id="speed" type="range" min="0" max="5" step=".1" value="1"></label>
+<div class="card"><b>وزن تو روی هر سیاره</b><br><input id="kg" type="number" min="1" placeholder="وزن به کیلوگرم"><div id="wt"></div><small>وزنت جایی ذخیره نمی‌شود.</small></div>
+<label class="card" style="display:block">عکس خودت را روی سیاره‌ی انتخاب‌شده بگذار<input id="photo" type="file" accept="image/*"></label>
+<div class="card"><b>مسابقه‌ی فضایی</b><div id="q"></div><nav id="ans"></nav><div id="res" aria-live="polite"></div></div>
+<p><small>با انگشت یا موس بچرخان. با دو انگشت یا چرخ موس بزرگ کن. اندازه‌ها و فاصله‌ها به مقیاس واقعی نیستند.</small></p>
+</main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+const cv=document.getElementById('c');
+const R=new THREE.WebGLRenderer({canvas:cv,antialias:true});
+R.setPixelRatio(Math.min(devicePixelRatio,2));
+const S=new THREE.Scene(),C=new THREE.PerspectiveCamera(45,1,.1,3000);
+
+// smooth 3D noise, so textures have no seam
+const hash=(x,y,z)=>{const n=Math.sin(x*127.1+y*311.7+z*74.7)*43758.5453;return n-Math.floor(n)};
+const lerp=(a,b,t)=>a+(b-a)*t;
+function noise(x,y,z){
+  const X=Math.floor(x),Y=Math.floor(y),Z=Math.floor(z),f=t=>t*t*(3-2*t),u=f(x-X),v=f(y-Y),w=f(z-Z);
+  const h=(i,j,k)=>hash(X+i,Y+j,Z+k),q=k=>lerp(lerp(h(0,0,k),h(1,0,k),u),lerp(h(0,1,k),h(1,1,k),u),v);
+  return lerp(q(0),q(1),w);
+}
+const fbm=(x,y,z)=>{let s=0,a=.5;for(let i=0;i<5;i++){s+=a*noise(x,y,z);x*=2.1;y*=2.1;z*=2.1;a*=.5}return s};
+const rgb=h=>[1,3,5].map(i=>parseInt(h.substr(i,2),16));
+function mix(cols,t){
+  t=Math.max(0,Math.min(.999,t))*(cols.length-1);const i=Math.floor(t);
+  return cols[i].map((c,k)=>lerp(c,cols[i+1][k],t-i));
+}
+function texture(kind,colors){
+  const W=512,H=256,c=document.createElement('canvas');c.width=W;c.height=H;
+  const g=c.getContext('2d'),d=g.createImageData(W,H),cols=colors.map(rgb);
+  for(let j=0;j<H;j++)for(let i=0;i<W;i++){
+    const la=(j/H-.5)*Math.PI,lo=i/W*Math.PI*2;
+    const x=Math.cos(la)*Math.cos(lo),y=Math.sin(la),z=Math.cos(la)*Math.sin(lo);
+    const n=fbm(x*3+9,y*3+9,z*3+9);let col;
+    if(kind==='bands')col=mix(cols,.5+.45*Math.sin(y*16+n*5)+(n-.5)*.4);
+    else if(kind==='earth'){
+      col=n>.52?mix([cols[2],cols[3]],(n-.52)*6):mix([cols[0],cols[1]],n*1.9);
+      const cl=Math.max(0,fbm(x*4+30,y*7+30,z*4+30)-.5)*3;
+      if(Math.abs(y)>.9)col=[240,245,250];
+      col=col.map(v=>lerp(v,255,Math.min(1,cl)));
+    }else col=mix(cols,(n-.25)*1.9+(fbm(x*14,y*14,z*14)-.5)*.7);
+    const p=(j*W+i)*4;d.data.set([col[0],col[1],col[2],255],p);
+  }
+  g.putImageData(d,0,0);return new THREE.CanvasTexture(c);
+}
+const ball=(r,mat)=>new THREE.Mesh(new THREE.SphereGeometry(r,64,48),mat);
+
+// stars
+const pts=[];
+for(let i=0;i<4000;i++){const v=new THREE.Vector3(Math.random()-.5,Math.random()-.5,Math.random()-.5).normalize().multiplyScalar(600+Math.random()*600);pts.push(v.x,v.y,v.z)}
+const sg=new THREE.BufferGeometry();sg.setAttribute('position',new THREE.Float32BufferAttribute(pts,3));
+S.add(new THREE.Points(sg,new THREE.PointsMaterial({color:0xffffff,size:1.6,sizeAttenuation:false})));
+
+// sun and glow
+const sun=ball(7,new THREE.MeshBasicMaterial({map:texture('rock',['#d94a00','#ff9d00','#ffd84a','#fff6c2'])}));
+S.add(sun);
+const gc=document.createElement('canvas');gc.width=gc.height=256;
+const gx=gc.getContext('2d'),gr=gx.createRadialGradient(128,128,50,128,128,128);
+gr.addColorStop(0,'rgba(255,180,60,.9)');gr.addColorStop(1,'rgba(255,100,0,0)');
+gx.fillStyle=gr;gx.fillRect(0,0,256,256);
+const glow=new THREE.Sprite(new THREE.SpriteMaterial({map:new THREE.CanvasTexture(gc),blending:THREE.AdditiveBlending,depthWrite:false}));
+glow.scale.set(30,30,1);S.add(glow);
+S.add(new THREE.PointLight(0xffffff,1.5),new THREE.AmbientLight(0xffffff,.18));
+
+// name, radius, orbit, speed, kind, colors, info
+const D=[
+['عطارد',.8,12,4.1,'rock',['#4d4a47','#8d8780','#c4beb5'],'کوچک‌ترین سیاره است. یک سالش ۸۸ روز است و قمر ندارد.'],
+['زهره',1.4,17,1.6,'bands',['#b8823f','#e3b26a','#f3dba8'],'داغ‌ترین سیاره، حدود ۴۶۵ درجه. یک سالش ۲۲۵ روز است و قمر ندارد.'],
+['زمین',1.5,23,1,'earth',['#06245c','#1666b8','#2f7d3a','#a8905a'],'خانه‌ی ما. حدود ۷۱ درصد سطحش آب است. یک قمر دارد: ماه.'],
+['مریخ',1.1,29,.53,'rock',['#6e2a17','#c1542f','#e59a6d'],'سیاره‌ی سرخ. دو قمر دارد و بلندترین آتشفشان منظومه، المپوس مونس، آنجاست.'],
+['مشتری',4,40,.2,'bands',['#8a5a3b','#c89b74','#efe0c6','#b9805a'],'بزرگ‌ترین سیاره. لکه‌ی سرخ بزرگش یک توفان غول‌پیکر است. بیش از ۹۵ قمر دارد.'],
+['زحل',3.4,53,.12,'bands',['#b59a62','#e6cf8f','#f5e9c3'],'حلقه‌هایش از یخ و سنگ است. بیش از ۲۷۰ قمر دارد.'],
+['اورانوس',2.4,65,.07,'bands',['#7cc9cf','#97dde0','#a9e6e6'],'روی پهلو خوابیده و می‌چرخد. یک سالش ۸۴ سال زمینی است.'],
+['نپتون',2.3,75,.05,'bands',['#2a45b8','#4a6cf7','#6f93ff'],'دورترین سیاره با بادهای بسیار تند. یک سالش ۱۶۵ سال زمینی است.'],
+['پلوتو (کوتوله)',.7,84,.035,'rock',['#7a6656','#c3a98f','#efe2d0'],'از سال ۲۰۰۶ سیاره‌ی کوتوله است، چون مسیر دور خورشیدش را از اجسام دیگر پاک نکرده.'],
+['سرس (کوتوله)',.5,34.5,.4,'rock',['#555555','#888888','#bbbbbb'],'بزرگ‌ترین جرم کمربند سیارک‌هاست.'],
+['اریس (کوتوله)',.7,94,.025,'rock',['#999999','#d5d5d5','#ffffff'],'دورتر از پلوتو و تقریباً هم‌اندازه‌ی آن. کشفش باعث بحث درباره‌ی تعریف سیاره شد.']];
+
+const planets=D.map((d,i)=>{
+  const m=ball(d[1],new THREE.MeshStandardMaterial({map:texture(d[4],d[5]),roughness:.9}));
+  S.add(m);
+  const line=new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(
+    Array.from({length:200},(_,k)=>{const a=k/200*Math.PI*2;return new THREE.Vector3(Math.cos(a)*d[2],0,Math.sin(a)*d[2])})),
+    new THREE.LineBasicMaterial({color:0x34497f}));
+  S.add(line);
+  return {m,d,a:i*2.4};
+});
+[[4.4,5,'#8f7a52'],[5.1,6.2,'#e8d5a0'],[6.4,7,'#bfa874']].forEach(([a,b,c])=>{
+  const r=new THREE.Mesh(new THREE.RingGeometry(a,b,96),new THREE.MeshBasicMaterial({color:c,side:THREE.DoubleSide,transparent:true,opacity:.85}));
+  r.rotation.x=Math.PI/2-.45;planets[5].m.add(r);
+});
+const moon=ball(.4,new THREE.MeshStandardMaterial({map:texture('rock',['#666666','#aaaaaa','#dddddd'])}));S.add(moon);
+
+let sel=-1,th=.6,ph=1,dist=130,paused=false,t=0;
+const nav=document.getElementById('nav');
+function pick(i){
+  sel=i;dist=i<0?130:D[i][1]*7;
+  document.getElementById('name').textContent=i<0?'خورشید و منظومه‌اش':D[i][0];
+  document.getElementById('info').textContent=i<0?'خورشید یک ستاره است و هشت سیاره دورش می‌چرخند. روی یک سیاره بزن.':D[i][6];
+  [...nav.children].forEach((b,j)=>b.setAttribute('aria-pressed',j===i+1));
+  const F=[['۵۸','۴٬۸۷۹'],['۱۰۸','۱۲٬۱۰۴'],['۱۵۰','۱۲٬۷۵۶'],['۲۲۸','۶٬۷۹۲'],['۷۷۸','۱۴۲٬۹۸۴'],['۱۴۳۰','۱۲۰٬۵۳۶'],['۲۸۷۰','۵۱٬۱۱۸'],['۴۵۰۰','۴۹٬۵۲۸'],['۵۹۰۰','۲٬۳۷۷'],['۴۱۴','۹۴۰'],['۱۰۱۰۰','۲٬۳۲۶']];
+  document.getElementById('facts').textContent=i<0?'قطر خورشید حدود ۱٫۴ میلیون کیلومتر است.':`فاصله از خورشید: ${F[i][0]} میلیون کیلومتر | قطر: ${F[i][1]} کیلومتر`;
+}
+['همه',...D.map(d=>d[0])].forEach((n,i)=>{const b=document.createElement('button');b.textContent=n;b.onclick=()=>pick(i-1);nav.append(b)});
+const pb=document.createElement('button');pb.textContent='توقف';
+pb.onclick=()=>{paused=!paused;pb.textContent=paused?'ادامه':'توقف'};nav.append(pb);
+pick(-1);
+
+const touch=new Map();let gap=0;
+const zoom=f=>dist=Math.max(4,Math.min(300,dist*f));
+cv.onpointerdown=e=>{cv.setPointerCapture(e.pointerId);touch.set(e.pointerId,[e.clientX,e.clientY]);gap=0};
+cv.onpointerup=cv.onpointercancel=e=>{touch.delete(e.pointerId);gap=0};
+cv.onpointermove=e=>{
+  const o=touch.get(e.pointerId);if(!o)return;
+  if(touch.size===1){th+=(e.clientX-o[0])*.008;ph=Math.max(.15,Math.min(3,ph-(e.clientY-o[1])*.008))}
+  touch.set(e.pointerId,[e.clientX,e.clientY]);
+  if(touch.size===2){const [a,b]=[...touch.values()],g=Math.hypot(a[0]-b[0],a[1]-b[1]);if(gap)zoom(gap/g);gap=g}
+};
+cv.addEventListener('wheel',e=>{e.preventDefault();zoom(e.deltaY>0?1.1:.9)},{passive:false});
+function size(){const w=cv.clientWidth,h=Math.round(innerHeight*.65);R.setSize(w,h,false);cv.style.height=h+'px';C.aspect=w/h;C.fov=w<h?65:45;C.updateProjectionMatrix()}
+addEventListener('resize',size);size();
+
+// atmospheres
+const halo=hex=>{const c=document.createElement('canvas');c.width=c.height=128;const g=c.getContext('2d'),r=g.createRadialGradient(64,64,40,64,64,64);
+  r.addColorStop(0,hex+'88');r.addColorStop(1,hex+'00');g.fillStyle=r;g.fillRect(0,0,128,128);
+  return new THREE.Sprite(new THREE.SpriteMaterial({map:new THREE.CanvasTexture(c),blending:THREE.AdditiveBlending,depthWrite:false}))};
+planets.forEach((p,i)=>{const h=halo(p.d[5][p.d[5].length>3?1:2]);h.scale.setScalar(p.d[1]*3.1);p.m.add(h);
+  p.tag=document.createElement('span');p.tag.className='tag';p.tag.textContent=p.d[0];document.getElementById('stage').append(p.tag)});
+// asteroid belt
+const belt=new THREE.InstancedMesh(new THREE.DodecahedronGeometry(.18),new THREE.MeshStandardMaterial({color:0x8d8174}),1500),o=new THREE.Object3D();
+for(let i=0;i<1500;i++){const a=Math.random()*7,r=32.5+Math.random()*3.5;o.position.set(Math.cos(a)*r,(Math.random()-.5)*1.2,Math.sin(a)*r);
+  o.rotation.set(a,r,a);o.scale.setScalar(.3+Math.random());o.updateMatrix();belt.setMatrixAt(i,o.matrix)}
+S.add(belt);
+// comet
+const comet=halo('#bfe8ff');comet.scale.setScalar(3);S.add(comet);
+const tg=new THREE.BufferGeometry();tg.setAttribute('position',new THREE.Float32BufferAttribute(new Float32Array(900),3));
+const tp=tg.attributes.position,tail=new THREE.Points(tg,new THREE.PointsMaterial({color:0x9fd4ff,size:.35,transparent:true,opacity:.6,blending:THREE.AdditiveBlending,depthWrite:false}));
+tail.frustumCulled=false;S.add(tail);
+// tap a planet
+const ray=new THREE.Raycaster();let down;
+cv.addEventListener('pointerdown',e=>down=[e.clientX,e.clientY]);
+cv.addEventListener('pointerup',e=>{if(!down||Math.hypot(e.clientX-down[0],e.clientY-down[1])>8)return;
+  const b=cv.getBoundingClientRect();ray.setFromCamera({x:(e.clientX-b.left)/b.width*2-1,y:1-(e.clientY-b.top)/b.height*2},C);
+  const hit=ray.intersectObjects(planets.map(p=>p.m))[0];if(hit)pick(planets.findIndex(p=>p.m===hit.object))});
+// big moons
+const moons=[[4,'آیو',.35,5,11,'#e8d36a'],[4,'اروپا',.3,6,8,'#d9d2c4'],[4,'گانیمد',.5,7.4,6,'#a39a8e'],[4,'کالیستو',.45,8.8,4,'#6f665c'],[5,'تیتان',.55,8.8,5,'#d99b3c']].map(([p,n,r,d,v,c])=>{
+  const m=ball(r,new THREE.MeshStandardMaterial({color:c}));S.add(m);return {m,p,d,v}});
+// tour
+let timer=0,step=0;const tb=document.createElement('button');tb.textContent='سفر فضایی';
+const stop=()=>{clearInterval(timer);timer=0;tb.textContent='سفر فضایی'};
+tb.onclick=()=>{if(timer)return stop();tb.textContent='پایان سفر';step=0;pick(-1);timer=setInterval(()=>{if(step===8){pick(-1);stop()}else pick(step++)},5000)};
+nav.append(tb);
+// weight
+const G=[.38,.91,1,.38,2.53,1.07,.89,1.14,.063,.029,.084];
+function weigh(){const k=+document.getElementById('kg').value;
+  document.getElementById('wt').textContent=k>0?(sel<0?'یک سیاره را انتخاب کن.':`وزن تو روی ${D[sel][0]}: حدود ${(k*G[sel]).toLocaleString('fa-IR',{maximumFractionDigits:1})} کیلوگرم‌نیرو`):''}
+document.getElementById('kg').oninput=weigh;nav.addEventListener('click',weigh);
+// own photo
+document.getElementById('photo').onchange=e=>{const f=e.target.files[0];if(!f||sel<0)return;
+  const r=new FileReader();r.onload=()=>{const i=sel;new THREE.TextureLoader().load(r.result,t=>{const c=document.createElement('canvas');c.width=1024;c.height=512;c.getContext('2d').drawImage(t.image,0,0,1024,512);
+    planets[i].m.material.map=new THREE.CanvasTexture(c)})};r.readAsDataURL(f);e.target.value=''};
+// quiz
+const Q=[['بزرگ‌ترین سیاره کدام است؟',['زحل','مشتری','نپتون'],1],['داغ‌ترین سیاره کدام است؟',['زهره','عطارد','مریخ'],0],
+['سیاره‌ی سرخ کدام است؟',['مشتری','زهره','مریخ'],2],['دورترین سیاره از خورشید؟',['نپتون','اورانوس','زحل'],0],['خورشید چیست؟',['سیاره','ستاره','قمر'],1]];
+let qi=0,score=0;const $=id=>document.getElementById(id);
+function ask(){$('ans').textContent='';
+  if(qi===Q.length){$('q').textContent=`امتیاز تو: ${score} از ${Q.length}`;const b=document.createElement('button');b.textContent='دوباره';b.onclick=()=>{qi=score=0;$('res').textContent='';ask()};$('ans').append(b);return}
+  $('q').textContent=Q[qi][0];
+  Q[qi][1].forEach((n,i)=>{const b=document.createElement('button');b.textContent=n;b.onclick=()=>{const ok=i===Q[qi][2];score+=ok;$('res').textContent=ok?'آفرین، درست بود!':'درستش این بود: '+Q[qi][1][Q[qi][2]];qi++;ask()};$('ans').append(b)})}
+ask();
+let cur=300;const eye=new THREE.Vector3();
+
+(function frame(){
+  const sp=paused?0:+document.getElementById('speed').value;t+=.003*sp;
+  planets.forEach(p=>{const a=p.a+t*p.d[3];p.m.position.set(Math.cos(a)*p.d[2],0,-Math.sin(a)*p.d[2]);if(!paused)p.m.rotation.y+=.006});
+  moon.position.copy(planets[2].m.position).add(new THREE.Vector3(Math.cos(t*9)*2.7,0,-Math.sin(t*9)*2.7));
+  if(!paused)sun.rotation.y+=.0015;
+  const look=sel<0?sun.position:planets[sel].m.position;
+  cur+=(dist-cur)*.06;eye.lerp(look,.12);
+  C.position.set(Math.sin(ph)*Math.sin(th),Math.cos(ph),Math.sin(ph)*Math.cos(th)).multiplyScalar(cur).add(eye);
+  C.lookAt(eye);C.updateMatrixWorld();
+  belt.rotation.y+=.0006*sp;
+  const ca=t*.7,cp=comet.position.set(Math.cos(ca)*90-35,Math.sin(ca)*8,-Math.sin(ca)*40);
+  const away=cp.clone().normalize();
+  for(let k=0;k<300;k++){const q=away.clone().multiplyScalar(k*.05).add(cp);tp.setXYZ(k,q.x+(Math.random()-.5)*k*.006,q.y+(Math.random()-.5)*k*.006,q.z+(Math.random()-.5)*k*.006)}
+  tp.needsUpdate=true;
+  moons.forEach((q,i)=>{const a=t*q.v+i;q.m.position.copy(planets[q.p].m.position).add(new THREE.Vector3(Math.cos(a)*q.d,0,-Math.sin(a)*q.d))});
+  planets.forEach(p=>{const v=p.m.position.clone().project(C);p.tag.style.display=v.z<1?'':'none';
+    p.tag.style.transform=`translate(${(v.x+1)/2*cv.clientWidth}px,${(1-v.y)/2*cv.clientHeight+8}px) translateX(-50%)`});R.render(S,C);requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
